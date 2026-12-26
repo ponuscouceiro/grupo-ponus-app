@@ -2276,57 +2276,27 @@ async def pending_announcements(u=Depends(current_user)):
 
 
 
-def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at, strokes):
-    def esc(t): return str(t or "").encode("latin-1", "replace").decode("latin-1").replace(chr(92), chr(92)*2).replace("(", chr(92)+"(").replace(")", chr(92)+")")
-    ops = [f"BT /F1 15 Tf 48 790 Td ({esc((company_name or 'GRUPO PONUS').upper())}) Tj ET", f"BT /F1 12 Tf 48 765 Td ({esc(title[:85])}) Tj ET", f"BT /F2 9 Tf 48 748 Td (Aceptado: {esc(signed_at[:19].replace('T', ' '))} UTC) Tj ET"]
-    y = 720
-    for para in str(body or "").split("\n"):
-        line = ""
-        for wd in para.split(" "):
-            if len(line + " " + wd) > 88:
-                ops.append(f"BT /F2 10 Tf 48 {y} Td ({esc(line)}) Tj ET")
-                y -= 14
-                line = wd
-            else:
-                line = (line + " " + wd).strip()
-        if line:
-            ops.append(f"BT /F2 10 Tf 48 {y} Td ({esc(line)}) Tj ET")
-            y -= 14
-        y -= 5
-    by = max(70, y - 125)
-    ops.append(f"48 {by} 230 105 re S")
-    ops.append(f"BT /F1 9 Tf 56 {by+92} Td (FIRMA DEL TRABAJADOR) Tj ET")
-    for st in (strokes or []):
-        if isinstance(st, str):
-            nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", st)]
-            pts = list(zip(nums[0::2], nums[1::2]))
-        else:
-            raw_pts = st.get("points") if isinstance(st, dict) else (st if isinstance(st, list) else [])
-            pts = [(p.get("x", 0), p.get("y", 0)) if isinstance(p, dict) else (p[0], p[1]) for p in (raw_pts or []) if isinstance(p, (dict, list, tuple)) and len(p) >= 2]
-        if len(pts) > 1:
-            seg = []
-            for idx, (rx, ry) in enumerate(pts):
-                px = 56 + float(rx) * 0.7
-                py = by + 84 - float(ry) * 0.52
-                seg.append(f"{px:.1f} {py:.1f} {'m' if idx==0 else 'l'}")
-            ops.append(" ".join(seg) + " S")
-    ops.append(f"BT /F1 10 Tf 295 {by+80} Td (RECIBI, LEIDO Y CONFORME) Tj ET")
-    ops.append(f"BT /F2 10 Tf 295 {by+60} Td (Nombre: {esc(full_name)}) Tj ET")
-    ops.append(f"BT /F2 10 Tf 295 {by+42} Td (DNI / NIE: {esc(dni)}) Tj ET")
-    ops.append(f"BT /F2 10 Tf 295 {by+24} Td (Fecha: {esc(signed_at[:10])}) Tj ET")
-    stream = "\n".join(ops).encode("latin-1", "replace")
-    objs = [b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj", b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj", b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >> endobj", b"4 0 obj << /Length " + str(len(stream)).encode() + b" >> stream\n" + stream + b"\nendstream endobj", b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj", b"6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj"]
-    out = bytearray(b"%PDF-1.4\n")
-    offs = [0]
-    for o in objs:
-        offs.append(len(out))
-        out.extend(o + b"\n")
-    xref = len(out)
-    out.extend(f"xref\n0 {len(offs)}\n0000000000 65535 f \n".encode())
-    for off in offs[1:]:
-        out.extend(f"{off:010d} 00000 n \n".encode())
-    out.extend(f"trailer << /Size {len(offs)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode())
-    return bytes(out)
+def announcement_html(company_name, title, body, full_name, dni, signed_at, png_bytes):
+    import html as _h
+    b64 = base64.b64encode(png_bytes).decode("ascii")
+    paragraphs = "".join(f"<p>{_h.escape(p)}</p>" for p in str(body or "").split("\n") if p.strip())
+    return f"""<!doctype html><html><head><meta charset=utf-8><style>body{{font-family:Arial,sans-serif;color:#111;padding:36px;line-height:1.5}}h1{{font-size:18px;margin:0 0 4px;text-transform:uppercase}}h2{{font-size:15px;margin:0 0 18px;color:#0f172a}}.box{{border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin-bottom:24px;background:#f8fafc}}.sign-wrap{{display:flex;gap:24px;align-items:flex-start;margin-top:18px}}.sign-box{{border:1px solid #64748b;border-radius:8px;padding:10px;width:270px;text-align:center}}.sign-box img{{max-width:250px;max-height:110px;display:block;margin:0 auto}}.meta{{font-size:13px;line-height:1.7}}</style></head><body><h1>{_h.escape((company_name or "GRUPO PONUS").upper())}</h1><h2>{_h.escape(title)}</h2><div class=box>{paragraphs}</div><div class=sign-wrap><div class=sign-box><div style="font-size:11px;font-weight:bold;color:#475569;margin-bottom:6px">FIRMA DEL TRABAJADOR</div><img src="data:image/png;base64,{b64}"/></div><div class=meta><strong>RECIBÍ, LEÍDO Y CONFORME</strong><br/>Nombre completo: {_h.escape(full_name)}<br/>DNI / NIE: {_h.escape(dni)}<br/>Fecha y hora: {_h.escape(signed_at)}</div></div></body></html>"""
+
+async def upload_announcement_to_drive(pdf_bytes, title, full_name, dni):
+    await load_drive_settings()
+    if not drive_configured():
+        return None
+    st = await db.settings.find_one({"key": "announcements_folder"}) or {}
+    folder = st.get("folder_id")
+    if not folder:
+        folder = await run_in_threadpool(drive_subfolder, "Comunicados Firmados")
+        await db.settings.update_one({"key": "announcements_folder"}, {"$set": {"key": "announcements_folder", "folder_id": folder}}, upsert=True)
+    def up():
+        from googleapiclient.http import MediaIoBaseUpload
+        fname = re.sub(r"[\w\- ]", "", f"Comunicado {title} - {full_name} {dni}", flags=re.UNICODE)
+        meta = {"name": fname + ".pdf", "mimeType": "application/pdf", "parents": [folder]}
+        return drive_service().files().create(body=meta, media_body=MediaIoBaseUpload(io.BytesIO(pdf_bytes), mimetype="application/pdf"), fields="id", supportsAllDrives=True).execute()["id"]
+    return await run_in_threadpool(up)
 
 @api.post("/announcements/{aid}/sign")
 async def sign_announcement(aid: str, req: Request, u=Depends(current_user)):
@@ -2339,18 +2309,18 @@ async def sign_announcement(aid: str, req: Request, u=Depends(current_user)):
     if dni and not u.get("dni"):
         await db.users.update_one({"id": u["id"]}, {"$set": {"dni": dni}})
     comp = await db.company_settings.find_one({"_id": "main"}, {"_id": 0}) or {}
-    now = datetime.now(timezone.utc).isoformat()
-    pdf_bytes = build_announcement_pdf(comp.get("company_name", "GRUPO PONUS"), ann["title"], ann["body"], full_name, dni, now, payload.get("strokes") or [])
-    file_id = f"/announcements/{aid}/pdf/{u['id']}"
+    signed_at = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M")
+    png = await run_in_threadpool(signature_png, payload.get("strokes") or [], float(payload.get("ratio") or 2.2))
+    pdf_bytes = await run_in_threadpool(html_to_pdf, announcement_html(comp.get("company_name", "GRUPO PONUS"), ann["title"], ann["body"], full_name, dni, signed_at, png))
+    drive_id = None
     try:
-        if "upload_bytes_to_drive" in globals():
-            safe_name = re.sub(r"[\w\- ]", "", f"Comunicado {ann['title']} - {full_name} {dni}") + ".pdf"
-            await upload_bytes_to_drive(pdf_bytes, safe_name, "application/pdf", folder_name="Comunicados Firmados")
-    except Exception:
-        pass
-    sig_doc = {"announcement_id": aid, "user_id": u["id"], "full_name": full_name, "dni": dni, "signed_at": now, "file_id": file_id, "pdf": pdf_bytes}
+        drive_id = await upload_announcement_to_drive(pdf_bytes, ann["title"], full_name, dni)
+    except Exception as e:
+        logger.error("announcement drive upload failed: %s", e)
+    file_id = f"/announcements/{aid}/pdf/{u['id']}"
+    sig_doc = {"announcement_id": aid, "announcement_title": ann["title"], "user_id": u["id"], "full_name": full_name, "dni": dni, "signed_at": signed_at, "file_id": file_id, "drive_file_id": drive_id, "pdf": pdf_bytes}
     await db.announcement_signatures.update_one({"announcement_id": aid, "user_id": u["id"]}, {"$set": sig_doc}, upsert=True)
-    return {"ok": True, "file_id": file_id}
+    return {"ok": True, "file_id": file_id, "drive_file_id": drive_id}
 
 @api.get("/announcements/{aid}/pdf/{uid}")
 async def get_announcement_pdf(aid: str, uid: str, _=Depends(admin_only)):
@@ -2360,6 +2330,9 @@ async def get_announcement_pdf(aid: str, uid: str, _=Depends(admin_only)):
     fname = re.sub(r"[\w\- ]", "", f"Comunicado_{doc.get('full_name','usuario')}_{doc.get('dni','')}")
     return StreamingResponse(io.BytesIO(doc["pdf"]), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}.pdf"'})
 
+@api.get("/users/{uid}/announcements")
+async def user_announcements_signed(uid: str, _=Depends(admin_only)):
+    return await db.announcement_signatures.find({"user_id": uid}, {"_id": 0, "pdf": 0}).sort("signed_at", -1).to_list(100)
 
 app.include_router(api)
 
