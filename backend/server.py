@@ -1,3 +1,4 @@
+from fastapi import Request
 from fastapi import Body
 from fastapi import FastAPI, APIRouter, HTTPException, Depends, Request, UploadFile, File, Form, Query
 from fastapi.responses import StreamingResponse
@@ -2193,8 +2194,7 @@ async def discipline_pdf(sid: str, _=Depends(admin_only)):
 
 
 import base64
-from reportlab.pdfgen import canvas as rl_canvas
-from reportlab.lib.pagesizes import A4
+
 
 DEFAULT_COMPANY_SETTINGS = {"company_name": "GRUPO PONUS", "tagline": "Gestión de flota y personal", "logo_url": "", "cif": "", "address": "", "phone": "", "email": "", "palette": "ponus", "image_quality": "medium", "footer_note": ""}
 
@@ -2269,59 +2269,51 @@ async def pending_announcements(u=Depends(current_user)):
 
 
 def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at, strokes):
-    buf = io.BytesIO()
-    c = rl_canvas.Canvas(buf, pagesize=A4)
-    w, h = A4
-    c.setFont("Helvetica-Bold", 16)
-    c.drawString(48, h - 56, (company_name or "GRUPO PONUS").upper())
-    c.setFont("Helvetica-Bold", 13)
-    c.drawString(48, h - 84, title[:90])
-    c.setFont("Helvetica", 9)
-    c.drawString(48, h - 102, f"Fecha y hora de aceptación: {signed_at[:19].replace('T', ' ')} UTC")
-    y = h - 132
-    c.setFont("Helvetica", 10)
-    for para in body.split("\n"):
-        words = para.split(" ")
+    def esc(t): return str(t or "").encode("latin-1", "replace").decode("latin-1").replace("\", "\\").replace("(", "\\(").replace(")", "\\)")
+    ops = [f"BT /F1 15 Tf 48 790 Td ({esc((company_name or 'GRUPO PONUS').upper())}) Tj ET", f"BT /F1 12 Tf 48 765 Td ({esc(title[:85])}) Tj ET", f"BT /F2 9 Tf 48 748 Td (Aceptado: {esc(signed_at[:19].replace('T', ' '))} UTC) Tj ET"]
+    y = 720
+    for para in str(body or "").split("\n"):
         line = ""
-        for wd in words:
-            test = (line + " " + wd).strip()
-            if len(test) > 92:
-                c.drawString(48, y, line)
-                y -= 15
+        for wd in para.split(" "):
+            if len(line + " " + wd) > 88:
+                ops.append(f"BT /F2 10 Tf 48 {y} Td ({esc(line)}) Tj ET")
+                y -= 14
                 line = wd
             else:
-                line = test
+                line = (line + " " + wd).strip()
         if line:
-            c.drawString(48, y, line)
-            y -= 15
-        y -= 6
-        if y < 220:
-            c.showPage()
-            y = h - 60
-            c.setFont("Helvetica", 10)
-    box_y = max(70, y - 135)
-    c.rect(48, box_y, 240, 110)
-    c.setFont("Helvetica-Bold", 9)
-    c.drawString(56, box_y + 96, "FIRMA DEL TRABAJADOR")
-    c.setLineWidth(1.6)
+            ops.append(f"BT /F2 10 Tf 48 {y} Td ({esc(line)}) Tj ET")
+            y -= 14
+        y -= 5
+    by = max(70, y - 125)
+    ops.append(f"48 {by} 230 105 re S")
+    ops.append(f"BT /F1 9 Tf 56 {by+92} Td (FIRMA DEL TRABAJADOR) Tj ET")
     for st in (strokes or []):
-        pts = st.get("points") or st if isinstance(st, list) else []
+        pts = st.get("points") if isinstance(st, dict) else (st if isinstance(st, list) else [])
         if len(pts) > 1:
-            p = c.beginPath()
+            seg = []
             for idx, pt in enumerate(pts):
-                px = 56 + float(pt.get("x", 0)) * 0.72
-                py = box_y + 88 - float(pt.get("y", 0)) * 0.55
-                if idx == 0: p.moveTo(px, py)
-                else: p.lineTo(px, py)
-            c.drawPath(p)
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(305, box_y + 82, "RECIBÍ, LEÍDO Y CONFORME")
-    c.setFont("Helvetica", 10)
-    c.drawString(305, box_y + 62, f"Nombre completo: {full_name}")
-    c.drawString(305, box_y + 44, f"DNI / NIE: {dni}")
-    c.drawString(305, box_y + 26, f"Fecha firma: {signed_at[:10]}")
-    c.save()
-    return buf.getvalue()
+                px = 56 + float(pt.get("x", 0)) * 0.7
+                py = by + 84 - float(pt.get("y", 0)) * 0.52
+                seg.append(f"{px:.1f} {py:.1f} {'m' if idx==0 else 'l'}")
+            ops.append(" ".join(seg) + " S")
+    ops.append(f"BT /F1 10 Tf 295 {by+80} Td (RECIBI, LEIDO Y CONFORME) Tj ET")
+    ops.append(f"BT /F2 10 Tf 295 {by+60} Td (Nombre: {esc(full_name)}) Tj ET")
+    ops.append(f"BT /F2 10 Tf 295 {by+42} Td (DNI / NIE: {esc(dni)}) Tj ET")
+    ops.append(f"BT /F2 10 Tf 295 {by+24} Td (Fecha: {esc(signed_at[:10])}) Tj ET")
+    stream = "\n".join(ops).encode("latin-1", "replace")
+    objs = [b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj", b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj", b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >> endobj", b"4 0 obj << /Length " + str(len(stream)).encode() + b" >> stream\n" + stream + b"\nendstream endobj", b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj", b"6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj"]
+    out = bytearray(b"%PDF-1.4\n")
+    offs = [0]
+    for o in objs:
+        offs.append(len(out))
+        out.extend(o + b"\n")
+    xref = len(out)
+    out.extend(f"xref\n0 {len(offs)}\n0000000000 65535 f \n".encode())
+    for off in offs[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode())
+    out.extend(f"trailer << /Size {len(offs)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF".encode())
+    return bytes(out)
 
 @api.post("/announcements/{aid}/sign")
 async def sign_announcement(aid: str, req: Request, u=Depends(current_user)):
