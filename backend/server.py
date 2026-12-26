@@ -899,7 +899,7 @@ async def list_clients(_=Depends(current_user)):
 async def create_client(body: ClientIn, _=Depends(admin_only)):
     if not body.name.strip():
         raise HTTPException(400, "El nombre es obligatorio")
-    doc = {**body.model_dump(), "name": body.name.strip(), "cif": body.cif.strip().upper(), "id": new_id(), "active": True, "created_at": now_iso()}
+    doc = {**body.model_dump(), "name": body.name.strip(), "cif": body.cif.strip(), "track_hours": bool(body.track_hours).upper(), "id": new_id(), "active": True, "created_at": now_iso()}
     await db.clients.insert_one(doc)
     doc.pop("_id", None)
     return doc
