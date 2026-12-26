@@ -2204,7 +2204,7 @@ async def get_company_settings():
     return {**DEFAULT_COMPANY_SETTINGS, **(doc or {})}
 
 @api.put("/company-settings")
-async def update_company_settings(payload: dict, _=Depends(admin_only)):
+async def update_company_settings(payload: dict = Body(...), _=Depends(admin_only)):
     clean = {k: v for k, v in payload.items() if k in DEFAULT_COMPANY_SETTINGS}
     await db.company_settings.update_one({"_id": "main"}, {"$set": clean}, upsert=True)
     doc = await db.company_settings.find_one({"_id": "main"}, {"_id": 0})
@@ -2236,7 +2236,7 @@ async def list_announcements(_=Depends(admin_only)):
     return anns
 
 @api.post("/announcements")
-async def create_announcement(payload: dict, u=Depends(admin_only)):
+async def create_announcement(payload: dict = Body(...), u=Depends(admin_only)):
     title = (payload.get("title") or "").strip()
     body = (payload.get("body") or "").strip()
     if not title or not body:
@@ -2322,7 +2322,7 @@ def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at,
     return buf.getvalue()
 
 @api.post("/announcements/{aid}/sign")
-async def sign_announcement(aid: str, payload: dict, u=Depends(current_user)):
+async def sign_announcement(aid: str, payload: dict = Body(...), u=Depends(current_user)):
     ann = await db.announcements.find_one({"id": aid}, {"_id": 0})
     if not ann:
         raise HTTPException(404, "Comunicado no encontrado")
