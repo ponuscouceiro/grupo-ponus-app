@@ -706,8 +706,7 @@ async def year_summary(year: int = Query(ge=2000, le=2100), user_id: Optional[st
     shifts = await db.shifts.find({"user_id": uid, "date": {"$gte": start, "$lte": end}}, {"_id": 0, "start_km": 1, "end_km": 1, "fuel_euros": 1}).to_list(2000)
     counts = {t: 0 for t in DAY_TYPES}
     for e in entries:
-        if e["type"] != "asistencia" and date.fromisoformat(e["date"]).weekday() >= 5:
-            continue
+        pass
         counts[e["type"]] = counts.get(e["type"], 0) + 1
     hol = {h["date"] for h in holidays_for(year)}
     d, working = date(year, 1, 1), 0
