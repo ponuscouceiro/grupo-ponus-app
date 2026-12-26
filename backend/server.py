@@ -2196,6 +2196,13 @@ async def discipline_pdf(sid: str, _=Depends(admin_only)):
 import base64
 
 
+async def _read_json(req: Request):
+    raw = (await req.body()).decode("utf-8", "replace").strip()
+    val = json.loads(raw) if raw else {}
+    while isinstance(val, str):
+        val = json.loads(val)
+    return val if isinstance(val, dict) else {}
+
 DEFAULT_COMPANY_SETTINGS = {"company_name": "GRUPO PONUS", "tagline": "Gestión de flota y personal", "logo_url": "", "cif": "", "address": "", "phone": "", "email": "", "palette": "ponus", "image_quality": "medium", "footer_note": ""}
 
 @api.get("/company-settings")
@@ -2205,8 +2212,7 @@ async def get_company_settings():
 
 @api.put("/company-settings")
 async def update_company_settings(req: Request, _=Depends(admin_only)):
-    payload = await req.json()
-    if isinstance(payload, str): payload = json.loads(payload)
+    payload = await _read_json(req)
     clean = {k: v for k, v in payload.items() if k in DEFAULT_COMPANY_SETTINGS}
     await db.company_settings.update_one({"_id": "main"}, {"$set": clean}, upsert=True)
     doc = await db.company_settings.find_one({"_id": "main"}, {"_id": 0})
@@ -2239,8 +2245,7 @@ async def list_announcements(_=Depends(admin_only)):
 
 @api.post("/announcements")
 async def create_announcement(req: Request, u=Depends(admin_only)):
-    payload = await req.json()
-    if isinstance(payload, str): payload = json.loads(payload)
+    payload = await _read_json(req)
     title = (payload.get("title") or "").strip()
     body = (payload.get("body") or "").strip()
     if not title or not body:
@@ -2319,8 +2324,7 @@ def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at,
 
 @api.post("/announcements/{aid}/sign")
 async def sign_announcement(aid: str, req: Request, u=Depends(current_user)):
-    payload = await req.json()
-    if isinstance(payload, str): payload = json.loads(payload)
+    payload = await _read_json(req)
     ann = await db.announcements.find_one({"id": aid}, {"_id": 0})
     if not ann:
         raise HTTPException(404, "Comunicado no encontrado")
