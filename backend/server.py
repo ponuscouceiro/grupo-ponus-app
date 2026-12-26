@@ -666,8 +666,7 @@ def build_summary(entries, month):
     counts = {t: 0 for t in DAY_TYPES}
     for e in entries:
         # Saturdays and Sundays don't count as working days (only real attendance on a weekend counts)
-        if e["type"] != "asistencia" and date.fromisoformat(e["date"]).weekday() >= 5:
-            continue
+        pass
         counts[e["type"]] = counts.get(e["type"], 0) + 1
     working = sum(1 for d in range(1, last + 1) if date(y, m, d).weekday() < 5 and date(y, m, d).isoformat() not in hol)
     absences = counts["baja"] + counts["baja_medica"] + counts["otros"]  # vacations are not absences
@@ -2190,6 +2189,168 @@ async def discipline_pdf(sid: str, _=Depends(admin_only)):
         raise HTTPException(404, "Firma no encontrada")
     fname = re.sub(r"[^\w\- ]", "", f'Regimen disciplinario {s["version"]} {s["user_name"]}', flags=re.UNICODE)
     return StreamingResponse(io.BytesIO(s["pdf"]), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}.pdf"'})
+
+
+
+import base64
+from reportlab.pdfgen import canvas as rl_canvas
+from reportlab.lib.pagesizes import A4
+
+DEFAULT_COMPANY_SETTINGS = {"company_name": "GRUPO PONUS", "tagline": "Gestión de flota y personal", "logo_url": "", "cif": "", "address": "", "phone": "", "email": "", "palette": "ponus", "image_quality": "medium", "footer_note": ""}
+
+@api.get("/company-settings")
+async def get_company_settings():
+    doc = await db.company_settings.find_one({"_id": "main"}, {"_id": 0})
+    return {**DEFAULT_COMPANY_SETTINGS, **(doc or {})}
+
+@api.put("/company-settings")
+async def update_company_settings(payload: dict, _=Depends(admin_only)):
+    clean = {k: v for k, v in payload.items() if k in DEFAULT_COMPANY_SETTINGS}
+    await db.company_settings.update_one({"_id": "main"}, {"$set": clean}, upsert=True)
+    doc = await db.company_settings.find_one({"_id": "main"}, {"_id": 0})
+    return {**DEFAULT_COMPANY_SETTINGS, **(doc or {})}
+
+@api.post("/company-settings/logo")
+async def upload_company_logo(file: UploadFile = File(...), _=Depends(admin_only)):
+    raw = await file.read()
+    mime = file.content_type or "image/png"
+    data_url = f"data:{mime};base64,{base64.b64encode(raw).decode('utf-8')}"
+    await db.company_settings.update_one({"_id": "main"}, {"$set": {"logo_url": data_url}}, upsert=True)
+    return {"logo_url": data_url}
+
+@api.post("/drive/disconnect")
+async def drive_disconnect(_=Depends(admin_only)):
+    await db.drive_tokens.delete_many({})
+    await db.settings.update_one({"_id": "drive"}, {"$set": {"connected": False}}, upsert=True)
+    return {"ok": True}
+
+@api.get("/announcements")
+async def list_announcements(_=Depends(admin_only)):
+    anns = await db.announcements.find({}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    users = await db.users.find({"active": True}, {"_id": 0, "id": 1}).to_list(500)
+    total_active = len(users)
+    for a in anns:
+        sigs = await db.announcement_signatures.find({"announcement_id": a["id"]}, {"_id": 0, "pdf": 0}).to_list(500)
+        a["signatures"] = sigs
+        a["target_count"] = total_active if a.get("target_all") else len(a.get("target_user_ids") or [])
+    return anns
+
+@api.post("/announcements")
+async def create_announcement(payload: dict, u=Depends(admin_only)):
+    title = (payload.get("title") or "").strip()
+    body = (payload.get("body") or "").strip()
+    if not title or not body:
+        raise HTTPException(400, "Título y texto obligatorios")
+    doc = {"id": str(uuid.uuid4()), "title": title, "body": body, "target_all": bool(payload.get("target_all", True)), "target_user_ids": payload.get("target_user_ids") or [], "created_by": u["id"], "created_at": datetime.now(timezone.utc).isoformat()}
+    await db.announcements.insert_one({**doc})
+    return doc
+
+@api.delete("/announcements/{aid}")
+async def delete_announcement(aid: str, _=Depends(admin_only)):
+    await db.announcements.delete_one({"id": aid})
+    await db.announcement_signatures.delete_many({"announcement_id": aid})
+    return {"ok": True}
+
+@api.get("/announcements/pending")
+async def pending_announcements(u=Depends(current_user)):
+    anns = await db.announcements.find({}, {"_id": 0}).sort("created_at", 1).to_list(200)
+    signed = await db.announcement_signatures.find({"user_id": u["id"]}, {"_id": 0, "announcement_id": 1}).to_list(500)
+    signed_ids = {x["announcement_id"] for x in signed}
+    out = []
+    for a in anns:
+        if a["id"] in signed_ids:
+            continue
+        if a.get("target_all") or u["id"] in (a.get("target_user_ids") or []):
+            out.append(a)
+    return out
+
+
+
+def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at, strokes):
+    buf = io.BytesIO()
+    c = rl_canvas.Canvas(buf, pagesize=A4)
+    w, h = A4
+    c.setFont("Helvetica-Bold", 16)
+    c.drawString(48, h - 56, (company_name or "GRUPO PONUS").upper())
+    c.setFont("Helvetica-Bold", 13)
+    c.drawString(48, h - 84, title[:90])
+    c.setFont("Helvetica", 9)
+    c.drawString(48, h - 102, f"Fecha y hora de aceptación: {signed_at[:19].replace('T', ' ')} UTC")
+    y = h - 132
+    c.setFont("Helvetica", 10)
+    for para in body.split("\n"):
+        words = para.split(" ")
+        line = ""
+        for wd in words:
+            test = (line + " " + wd).strip()
+            if len(test) > 92:
+                c.drawString(48, y, line)
+                y -= 15
+                line = wd
+            else:
+                line = test
+        if line:
+            c.drawString(48, y, line)
+            y -= 15
+        y -= 6
+        if y < 220:
+            c.showPage()
+            y = h - 60
+            c.setFont("Helvetica", 10)
+    box_y = max(70, y - 135)
+    c.rect(48, box_y, 240, 110)
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(56, box_y + 96, "FIRMA DEL TRABAJADOR")
+    c.setLineWidth(1.6)
+    for st in (strokes or []):
+        pts = st.get("points") or st if isinstance(st, list) else []
+        if len(pts) > 1:
+            p = c.beginPath()
+            for idx, pt in enumerate(pts):
+                px = 56 + float(pt.get("x", 0)) * 0.72
+                py = box_y + 88 - float(pt.get("y", 0)) * 0.55
+                if idx == 0: p.moveTo(px, py)
+                else: p.lineTo(px, py)
+            c.drawPath(p)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(305, box_y + 82, "RECIBÍ, LEÍDO Y CONFORME")
+    c.setFont("Helvetica", 10)
+    c.drawString(305, box_y + 62, f"Nombre completo: {full_name}")
+    c.drawString(305, box_y + 44, f"DNI / NIE: {dni}")
+    c.drawString(305, box_y + 26, f"Fecha firma: {signed_at[:10]}")
+    c.save()
+    return buf.getvalue()
+
+@api.post("/announcements/{aid}/sign")
+async def sign_announcement(aid: str, payload: dict, u=Depends(current_user)):
+    ann = await db.announcements.find_one({"id": aid}, {"_id": 0})
+    if not ann:
+        raise HTTPException(404, "Comunicado no encontrado")
+    dni = (payload.get("dni") or u.get("dni") or "").strip().upper()
+    full_name = (payload.get("full_name") or f"{u.get('name','')} {u.get('surname','')}").strip()
+    if dni and not u.get("dni"):
+        await db.users.update_one({"id": u["id"]}, {"$set": {"dni": dni}})
+    comp = await db.company_settings.find_one({"_id": "main"}, {"_id": 0}) or {}
+    now = datetime.now(timezone.utc).isoformat()
+    pdf_bytes = build_announcement_pdf(comp.get("company_name", "GRUPO PONUS"), ann["title"], ann["body"], full_name, dni, now, payload.get("strokes") or [])
+    file_id = f"/announcements/{aid}/pdf/{u['id']}"
+    try:
+        if "upload_bytes_to_drive" in globals():
+            safe_name = re.sub(r"[\w\- ]", "", f"Comunicado {ann['title']} - {full_name} {dni}") + ".pdf"
+            await upload_bytes_to_drive(pdf_bytes, safe_name, "application/pdf", folder_name="Comunicados Firmados")
+    except Exception:
+        pass
+    sig_doc = {"announcement_id": aid, "user_id": u["id"], "full_name": full_name, "dni": dni, "signed_at": now, "file_id": file_id, "pdf": pdf_bytes}
+    await db.announcement_signatures.update_one({"announcement_id": aid, "user_id": u["id"]}, {"$set": sig_doc}, upsert=True)
+    return {"ok": True, "file_id": file_id}
+
+@api.get("/announcements/{aid}/pdf/{uid}")
+async def get_announcement_pdf(aid: str, uid: str, _=Depends(admin_only)):
+    doc = await db.announcement_signatures.find_one({"announcement_id": aid, "user_id": uid})
+    if not doc or not doc.get("pdf"):
+        raise HTTPException(404, "PDF firmado no encontrado")
+    fname = re.sub(r"[\w\- ]", "", f"Comunicado_{doc.get('full_name','usuario')}_{doc.get('dni','')}")
+    return StreamingResponse(io.BytesIO(doc["pdf"]), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}.pdf"'})
 
 
 app.include_router(api)
