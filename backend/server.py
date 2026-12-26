@@ -2297,12 +2297,17 @@ def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at,
     ops.append(f"48 {by} 230 105 re S")
     ops.append(f"BT /F1 9 Tf 56 {by+92} Td (FIRMA DEL TRABAJADOR) Tj ET")
     for st in (strokes or []):
-        pts = st.get("points") if isinstance(st, dict) else (st if isinstance(st, list) else [])
+        if isinstance(st, str):
+            nums = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", st)]
+            pts = list(zip(nums[0::2], nums[1::2]))
+        else:
+            raw_pts = st.get("points") if isinstance(st, dict) else (st if isinstance(st, list) else [])
+            pts = [(p.get("x", 0), p.get("y", 0)) if isinstance(p, dict) else (p[0], p[1]) for p in (raw_pts or []) if isinstance(p, (dict, list, tuple)) and len(p) >= 2]
         if len(pts) > 1:
             seg = []
-            for idx, pt in enumerate(pts):
-                px = 56 + float(pt.get("x", 0)) * 0.7
-                py = by + 84 - float(pt.get("y", 0)) * 0.52
+            for idx, (rx, ry) in enumerate(pts):
+                px = 56 + float(rx) * 0.7
+                py = by + 84 - float(ry) * 0.52
                 seg.append(f"{px:.1f} {py:.1f} {'m' if idx==0 else 'l'}")
             ops.append(" ".join(seg) + " S")
     ops.append(f"BT /F1 10 Tf 295 {by+80} Td (RECIBI, LEIDO Y CONFORME) Tj ET")
