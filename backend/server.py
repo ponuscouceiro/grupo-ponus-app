@@ -2269,7 +2269,7 @@ async def pending_announcements(u=Depends(current_user)):
 
 
 def build_announcement_pdf(company_name, title, body, full_name, dni, signed_at, strokes):
-    def esc(t): return str(t or "").encode("latin-1", "replace").decode("latin-1").replace("\", "\\").replace("(", "\\(").replace(")", "\\)")
+    def esc(t): return str(t or "").encode("latin-1", "replace").decode("latin-1").replace(chr(92), chr(92)*2).replace("(", chr(92)+"(").replace(")", chr(92)+")")
     ops = [f"BT /F1 15 Tf 48 790 Td ({esc((company_name or 'GRUPO PONUS').upper())}) Tj ET", f"BT /F1 12 Tf 48 765 Td ({esc(title[:85])}) Tj ET", f"BT /F2 9 Tf 48 748 Td (Aceptado: {esc(signed_at[:19].replace('T', ' '))} UTC) Tj ET"]
     y = 720
     for para in str(body or "").split("\n"):
