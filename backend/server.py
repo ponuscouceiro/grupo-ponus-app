@@ -405,6 +405,7 @@ class TruckIn(BaseModel):
     maintenance_interval_km: int = 30000
     maintenance_next_date: Optional[str] = None
     notes: str = ""
+    track_hours: bool = True
 
 
 def truck_checks(t):
@@ -2006,7 +2007,7 @@ async def list_jacks(_=Depends(current_user)):
 async def create_jack(body: JackIn, _=Depends(admin_only)):
     if await db.jacks.find_one({"number": body.number.strip()}):
         raise HTTPException(400, "Ya existe una transpaleta con ese número")
-    doc = {"id": new_id(), "number": body.number.strip(), "notes": body.notes.strip(), "track_hours": bool(body.track_hours), "created_at": now_iso()}
+    doc = {"id": new_id(), "number": body.number.strip(), "notes": body.notes.strip(), "track_hours": bool(body.track_hours), "track_hours": bool(body.track_hours), "created_at": now_iso()}
     await db.jacks.insert_one(doc)
     doc.pop("_id", None)
     return await jack_out(doc)
