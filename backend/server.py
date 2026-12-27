@@ -2277,10 +2277,11 @@ async def pending_announcements(u=Depends(current_user)):
 
 
 def announcement_html(company_name, title, body, full_name, dni, signed_at, png_bytes):
-    import html as _h
-    b64 = base64.b64encode(png_bytes).decode("ascii")
-    paragraphs = "".join(f"<p>{_h.escape(p)}</p>" for p in str(body or "").split("\n") if p.strip())
-    return f"""<!doctype html><html><head><meta charset=utf-8><style>body{{font-family:Arial,sans-serif;color:#111;padding:36px;line-height:1.5}}h1{{font-size:18px;margin:0 0 4px;text-transform:uppercase}}h2{{font-size:15px;margin:0 0 18px;color:#0f172a}}.box{{border:1px solid #cbd5e1;border-radius:8px;padding:16px;margin-bottom:24px;background:#f8fafc}}.sign-wrap{{display:flex;gap:24px;align-items:flex-start;margin-top:18px}}.sign-box{{border:1px solid #64748b;border-radius:8px;padding:10px;width:270px;text-align:center}}.sign-box img{{max-width:250px;max-height:110px;display:block;margin:0 auto}}.meta{{font-size:13px;line-height:1.7}}</style></head><body><h1>{_h.escape((company_name or "GRUPO PONUS").upper())}</h1><h2>{_h.escape(title)}</h2><div class=box>{paragraphs}</div><div class=sign-wrap><div class=sign-box><div style="font-size:11px;font-weight:bold;color:#475569;margin-bottom:6px">FIRMA DEL TRABAJADOR</div><img src="data:image/png;base64,{b64}"/></div><div class=meta><strong>RECIBÍ, LEÍDO Y CONFORME</strong><br/>Nombre completo: {_h.escape(full_name)}<br/>DNI / NIE: {_h.escape(dni)}<br/>Fecha y hora: {_h.escape(signed_at)}</div></div></body></html>"""
+    from html import escape as esc
+    paragraphs = "".join(f"<p>{esc(p)}</p>" for p in str(body or "").split("\n") if p.strip())
+    sig = base64.b64encode(png_bytes).decode()
+    css = "body{font-family:Helvetica,Arial,sans-serif;color:#10192b;font-size:12px;margin:16px 0}p{margin:6px 0;text-align:justify}table.head{width:100%;border-bottom:2px solid #0f3a7d;margin-bottom:10px}td{vertical-align:bottom;padding:0}table.sign{margin-top:18px;width:100%}table.sign td{vertical-align:top}"
+    return f"<!doctype html><html><head><meta charset=utf-8><style>{css}</style></head><body><table class=head><tr><td>{COMPANY_HEAD}</td><td style='text-align:right;font-size:11px;color:#475569'>{esc(title)}</td></tr></table><h2 style='font-size:15px;margin:10px 0 12px;color:#0f3a7d'>{esc(title)}</h2>{paragraphs}<p style='margin-top:18px'>El/la trabajador/a abajo firmante declara haber leído y aceptado el presente comunicado.</p><table class=sign><tr><td style='width:50%'><b>Nombre y apellidos:</b> {esc(full_name)}<br/><b>DNI:</b> {esc(dni)}<br/><b>Fecha de firma:</b> {esc(signed_at)}</td><td style='width:50%'><b>Firma:</b><br/><img src='data:image/png;base64,{sig}' width='260'/></td></tr></table></body></html>"
 
 async def upload_announcement_to_drive(pdf_bytes, title, full_name, dni):
     await load_drive_settings()
@@ -2323,7 +2324,9 @@ async def sign_announcement(aid: str, req: Request, u=Depends(current_user)):
     return {"ok": True, "file_id": file_id, "drive_file_id": drive_id}
 
 @api.get("/announcements/{aid}/pdf/{uid}")
-async def get_announcement_pdf(aid: str, uid: str, _=Depends(admin_only)):
+async def get_announcement_pdf(aid: str, uid: str, u=Depends(current_user)):
+    if u.get("role") != "admin" and u.get("id") != uid:
+        raise HTTPException(403, "Sin permiso")
     doc = await db.announcement_signatures.find_one({"announcement_id": aid, "user_id": uid})
     if not doc or not doc.get("pdf"):
         raise HTTPException(404, "PDF firmado no encontrado")
@@ -2331,7 +2334,9 @@ async def get_announcement_pdf(aid: str, uid: str, _=Depends(admin_only)):
     return StreamingResponse(io.BytesIO(doc["pdf"]), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="{fname}.pdf"'})
 
 @api.get("/users/{uid}/announcements")
-async def user_announcements_signed(uid: str, _=Depends(admin_only)):
+async def user_announcements_signed(uid: str, u=Depends(current_user)):
+    if u.get("role") != "admin" and u.get("id") != uid:
+        raise HTTPException(403, "Sin permiso")
     return await db.announcement_signatures.find({"user_id": uid}, {"_id": 0, "pdf": 0}).sort("signed_at", -1).to_list(100)
 
 app.include_router(api)
