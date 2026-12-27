@@ -75,10 +75,19 @@ export async function exportCalendarPdf(data: any, month: string) {
     .filter((e: any) => e.type !== "asistencia")
     .map((e: any) => `<tr><td>${fmtDate(e.date)}</td><td>${esc(DAY_LABEL[e.type])}</td><td>${esc(e.reason)}</td></tr>`)
     .join("");
-  const body = `
+  const daily = [...data.entries]
+    .sort((a: any, b: any) => a.date.localeCompare(b.date))
+    .map((e: any) => {
+      const clients = [...new Set((e.shifts ?? []).map((s: any) => s.client_name).filter(Boolean))].join(", ");
+      const label = `${esc(DAY_LABEL[e.type])}${isHalfDay(e) ? " · 1/2 jornada" : ""}${e.reason ? ` (${esc(e.reason)})` : ""}`;
+      return `<tr><td>${fmtDate(e.date)}</td><td>${label}</td><td>${esc(clients || "—")}</td></tr>`;
+    })
+    .join("");
+  const body = `<style>@page{size:A4 portrait;margin:8mm}body{padding:0}h2{font-size:15px;margin:2px 0 8px}table{margin-top:6px;font-size:10px}td,th{padding:3px 5px}.sum td{font-size:10px}.cell{height:42px}h3{font-size:12px;margin:8px 0 4px}</style>
   <table class="sum"><tr><td><b>Nombre:</b> ${esc(fullName(u))}</td><td><b>DNI:</b> ${esc(u.dni || "—")}</td><td><b>Teléfono:</b> ${esc(u.phone || "—")}</td><td><b>Puesto:</b> ${esc(u.position || "—")}</td></tr></table>
   <table class="sum"><tr><td><b>Días trabajados</b><br/>${sm.worked}</td><td><b>Días de ausencia</b><br/>${sm.absences}</td><td><b>Días laborables del mes</b><br/>${sm.working_days}</td><td colspan="2"><b>Km recorridos</b><br/>${sm.km}</td></tr><tr>${counts}</tr></table>
   <table><tr><th>L</th><th>M</th><th>X</th><th>J</th><th>V</th><th>S</th><th>D</th></tr>${rows}</table>
+  <h3>Detalle diario del mes</h3><table><tr><th>Fecha</th><th>Jornada / Estado</th><th>Empresa cliente</th></tr>${daily || '<tr><td colspan="3">Sin registros este mes</td></tr>'}</table>
   <h3>Detalle de ausencias</h3><table><tr><th>Fecha</th><th>Tipo</th><th>Motivo</th></tr>${absences || '<tr><td colspan="3">Sin ausencias</td></tr>'}</table>`;
   await output(base(`Calendario ${monthTitle(month)} · ${fullName(u)}`, body));
 }
@@ -224,14 +233,14 @@ function routeSection(data: { user: any; shifts: any[] }, label: string, o: Rout
       const hours = H
         ? `<td>${s.start_time ?? "—"}</td><td>${s.end_time ?? "—"}</td><td>${pauses || "—"}</td><td class="r"><b>${hm(s.worked_minutes)}</b>${perDay(s.date) && s.worked_minutes != null ? `<br/><span style="font-size:9px">Día: ${hm(dayMin[s.date])}</span>` : ""}</td>`
         : "";
-      return `<tr><td>${fmtDate(s.date)}</td><td>${esc(s.plate)}${s.trailer_plate ? `<br/>Rem. ${esc(s.trailer_plate)}` : ""}</td><td>${esc(s.client_name || "—")}</td><td>${esc(s.route || "—")}</td>${hours}<td class="r">${s.start_km.toLocaleString("es-ES")}</td><td class="r">${s.end_km != null ? s.end_km.toLocaleString("es-ES") : "En curso"}</td>
+      return `<tr><td>${fmtDate(s.date)}</td><td>${esc(s.plate)}${s.trailer_plate ? ` <span style="font-size:8px;color:#445">(Rem. ${esc(s.trailer_plate)})</span>` : ""}</td><td>${esc(s.client_name || "—")}</td><td>${esc(s.route || "—")}</td>${hours}<td class="r">${s.start_km.toLocaleString("es-ES")}</td><td class="r">${s.end_km != null ? s.end_km.toLocaleString("es-ES") : "En curso"}</td>
       <td class="r"><b>${km.toLocaleString("es-ES")}</b></td><td>${esc(stations(s)) || "—"}</td>${o.pallets ? `<td class="r">${s.pallets ?? 0}</td>` : ""}${o.fuel ? `<td class="r">${n2(s.fuel_liters)} L</td><td class="r">${s.fuel_euros != null ? n2(s.fuel_euros) + " €" : "—"}</td><td class="r">${s.adblue_liters ? n2(s.adblue_liters) + " L" : "—"}</td><td class="r">${s.adblue_euros ? n2(s.adblue_euros) + " €" : "—"}</td>` : ""}
       <td>${s.highway ? `Sí${s.toll_euros ? ` (${n2(s.toll_euros)} €)` : ""}` : "No"}</td><td>${s.half_day ? "1/2 jornada" : "Jornada completa"}</td></tr>`;
     })
     .join("");
   tot.highwayDays = hwDays.size;
   const cols = 10 + (o.pallets ? 1 : 0) + (o.fuel ? 4 : 0) + (H ? 4 : 0);
-  const body = `<style>.r{text-align:right}tfoot td{background:#E8EEF8;font-weight:bold}</style>
+  const body = `<style>@page{size:A4 landscape;margin:7mm}body{padding:0}h2{font-size:14px;margin:2px 0 6px}table{margin-top:6px;font-size:9px}td,th{padding:2.5px 4px}.sum td{font-size:9.5px;padding:3px 5px}.r{text-align:right}tfoot td{background:#E8EEF8;font-weight:bold}</style>
   <table class="sum"><tr><td><b>Chófer:</b> ${esc(fullName(u))}</td><td><b>DNI:</b> ${esc(u.dni || "—")}</td><td><b>Teléfono:</b> ${esc(u.phone || "—")}</td><td><b>Puesto:</b> ${esc(u.position || "—")}</td></tr></table>
   <table><tr><th>Fecha</th><th>Matrícula</th><th>Empresa</th><th>Ruta</th>${H ? "<th>Inicio</th><th>Fin</th><th>Pausa</th><th>Horas</th>" : ""}<th>Km inicio</th><th>Km final</th><th>Km totales</th><th>Gasolinera</th>${o.pallets ? "<th>Palets</th>" : ""}${o.fuel ? "<th>Litros</th><th>Gasoil (€)</th><th>AdBlue (L)</th><th>AdBlue (€)</th>" : ""}<th>Autopista</th><th>Jornada</th></tr>
   ${rows || `<tr><td colspan="${cols}">Sin jornadas registradas</td></tr>`}
@@ -280,7 +289,7 @@ export async function exportAllRouteSheetsPdf(byMonth: { month: string; all: { u
     .join("");
   const cols = 5 + (o.pallets ? 1 : 0) + (o.fuel ? 3 : 0) + (GH ? 1 : 0);
   const gCons = consumption(ids.flatMap((id) => per[id].shifts));
-  const body = `<style>.r{text-align:right}.pb{page-break-before:always;break-before:page}tfoot td{background:#E8EEF8;font-weight:bold}</style>
+  const body = `<style>@page{size:A4 landscape;margin:7mm}body{padding:0}h2{font-size:14px;margin:2px 0 6px}h3{font-size:11px;margin:4px 0}table{margin-top:6px;font-size:9px}td,th{padding:2.5px 4px}.r{text-align:right}.pb{page-break-before:always;break-before:page}tfoot td{background:#E8EEF8;font-weight:bold}</style>
   <h3>Resumen de toda la plantilla · ${sections.length} persona(s)</h3>
   <table><tr><th>Chófer</th><th>Días trabajados</th><th>Jornadas</th>${GH ? "<th>Horas</th>" : ""}<th>Km totales</th>${o.pallets ? "<th>Palets</th>" : ""}${o.fuel ? "<th>Litros</th><th>Gasoil (€)</th><th>L/100 km</th>" : ""}<th>Días autopista</th></tr>${overview || `<tr><td colspan="${cols}">Sin datos</td></tr>`}
   <tfoot><tr><td>TOTAL</td><td class="r">${g.days}</td><td class="r">${g.count}</td>${GH ? `<td class="r">${hm(g.minutes)}</td>` : ""}<td class="r">${g.km.toLocaleString("es-ES")} km</td>${o.pallets ? `<td class="r">${g.pallets}</td>` : ""}${o.fuel ? `<td class="r">${n2(g.liters)} L</td><td class="r">${n2(g.euros)} €</td><td class="r">${gCons != null ? n2(gCons) : "—"}</td>` : ""}<td class="r">${g.hw}</td></tr></tfoot></table>
@@ -336,4 +345,48 @@ export async function exportIncidentsPdf(truck: any, incidents: any[], year: num
     .join("");
   const body = `<table class="sum"><tr><td><b>Matrícula:</b> ${esc(truck.plate)}</td><td><b>Vehículo:</b> ${esc(`${truck.brand} ${truck.model}`)}</td><td><b>Km actuales:</b> ${esc(truck.km_current)}</td><td><b>Total incidencias ${year}:</b> ${incidents.length}</td></tr></table>${sections || "<p>Sin incidencias registradas en este año.</p>"}`;
   await output(base(`Informe de daños ${year} · ${truck.plate}`, body));
+}
+
+export async function exportIncidentsCalendarPdf(year: number, months: string[], incidents: any[], platesLabel?: string) {
+  const list = incidents.filter((i) => months.some((m) => i.date.startsWith(m))).sort((a, b) => a.date.localeCompare(b.date));
+  const minis = months
+    .map((month) => {
+      const [y, m] = month.split("-").map(Number);
+      const offset = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+      const days = new Date(y, m, 0).getDate();
+      const byDay: Record<string, number> = {};
+      list.filter((i) => i.date.startsWith(month)).forEach((i) => (byDay[i.date] = (byDay[i.date] || 0) + 1));
+      const cells: string[] = Array(offset).fill("<td></td>");
+      for (let d = 1; d <= days; d++) {
+        const iso = `${month}-${String(d).padStart(2, "0")}`;
+        const n = byDay[iso] || 0;
+        const wd = new Date(y, m - 1, d).getDay();
+        const bg = n ? "background:#DC2626;color:#fff;font-weight:bold;" : "";
+        const bd = !n && (wd === 0 || wd === 6) ? "outline:1.5px solid #FFB627;outline-offset:-1.5px;" : "";
+        cells.push(`<td style="${bg}${bd}">${d}</td>`);
+      }
+      while (cells.length % 7) cells.push("<td></td>");
+      let rows = "";
+      for (let i = 0; i < cells.length; i += 7) rows += `<tr>${cells.slice(i, i + 7).join("")}</tr>`;
+      const count = list.filter((i) => i.date.startsWith(month)).length;
+      return `<div class="mini"><div class="mt">${esc(monthTitle(month))}</div><table class="mc"><tr><th>L</th><th>M</th><th>X</th><th>J</th><th>V</th><th>S</th><th>D</th></tr>${rows}</table><div class="ms">${count} incidencia(s)</div></div>`;
+    })
+    .join("");
+  const rows = list
+    .map((i) => `<tr><td>${fmtDate(i.date)}</td><td><b>${esc(i.plate)}</b></td><td>${esc(i.user_name || "—")}</td><td>${esc(i.description || "—")}</td><td>${esc(i.responsibility || "Sin asignar")}</td><td>${esc(STATUS_LABEL[i.status] || i.status)}</td></tr>`)
+    .join("");
+  const period = months.length === 12 ? `Año ${year}` : months.map((m) => monthTitle(m).split(" ")[0]).join(", ") + ` ${year}`;
+  const pending = list.filter((i) => i.status === "pending").length;
+  const resolved = list.filter((i) => i.status === "resolved" || i.status === "approved").length;
+  const rejected = list.filter((i) => i.status === "rejected").length;
+  const body = `<style>@page{size:A4 landscape;margin:7mm}body{padding:0}h2{font-size:14px;margin:2px 0 6px}h3{font-size:11px;margin:8px 0 4px}table{margin-top:4px;font-size:9px}td,th{padding:2.5px 4px}.sum td{font-size:9.5px;padding:3px 5px}
+  .grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.mini{width:calc(25% - 6px);break-inside:avoid}.mt{font-weight:bold;font-size:10.5px;color:#0F3A78}
+  table.mc{margin-top:2px;font-size:8px}table.mc td,table.mc th{padding:1px;text-align:center;height:11px;border:1px solid #dde5f2}table.mc th{font-size:7px}
+  .ms{font-size:8px;color:#334;margin-top:2px}</style>
+  <table class="sum"><tr><td><b>Periodo:</b> ${esc(period)}</td><td><b>Camión(es):</b> ${esc(platesLabel || "Todos")}</td><td><b>Total:</b> ${list.length}</td><td><b>Pendientes:</b> ${pending}</td><td><b>Aprobadas / Resueltas:</b> ${resolved}</td><td><b>Rechazadas:</b> ${rejected}</td></tr></table>
+  <div style="font-size:9px;margin-top:4px"><span style="display:inline-block;width:10px;height:10px;background:#DC2626;border-radius:2px;vertical-align:middle"></span> Día con incidencia</div>
+  <div class="grid">${minis}</div>
+  <h3>Detalle de incidencias (${list.length})</h3>
+  <table><tr><th>Fecha</th><th>Matrícula</th><th>Notificó</th><th>Descripción</th><th>Responsabilidad</th><th>Estado</th></tr>${rows || '<tr><td colspan="6">Sin incidencias en el periodo seleccionado</td></tr>'}</table>`;
+  await output(base(`Informe de incidencias · ${period}${platesLabel && platesLabel !== "Todos" ? ` · ${platesLabel}` : ""}`, body));
 }

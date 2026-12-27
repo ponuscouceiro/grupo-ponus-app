@@ -39,7 +39,7 @@ export async function uploadFile(path: string, file: LocalFile, fields?: Record<
 }
 
 export const fileUrl = (id: string) => `${BASE}/files/${id}?token=${token}`;
-export const authUrl = (path: string) => `${BASE}${path}?token=${token}`;
+export const authUrl = (path: string) => `${BASE}${path.startsWith("/") ? path : "/files/" + path}?token=${token}`;
 
 export function useApi<T = any>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
