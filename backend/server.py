@@ -901,24 +901,26 @@ async def list_clients(_=Depends(current_user)):
 
 
 @api.post("/clients")
-async def create_client(body: ClientIn, _=Depends(admin_only)):
-    if not body.name.strip():
+async def create_client(req: Request, _=Depends(admin_only)):
+    data = await _read_json(req)
+    name = str(data.get("name") or "").strip()
+    if not name:
         raise HTTPException(400, "El nombre es obligatorio")
-    doc = {**body.model_dump(), "name": body.name.strip(), "cif": body.cif.strip().upper(), "track_hours": bool(body.track_hours), "id": new_id(), "active": True, "created_at": now_iso()}
+    doc = {"name": name, "cif": str(data.get("cif") or "").strip().upper(), "notes": str(data.get("notes") or "").strip(), "track_hours": bool(data.get("track_hours", True)), "id": new_id(), "active": True, "created_at": now_iso()}
     await db.clients.insert_one(doc)
     doc.pop("_id", None)
     return doc
 
-
 @api.put("/clients/{cid}")
-async def update_client(cid: str, body: ClientIn, _=Depends(admin_only)):
-    if not body.name.strip():
+async def update_client(cid: str, req: Request, _=Depends(admin_only)):
+    data = await _read_json(req)
+    name = str(data.get("name") or "").strip()
+    if not name:
         raise HTTPException(400, "El nombre es obligatorio")
-    r = await db.clients.update_one({"id": cid}, {"$set": {**body.model_dump(), "name": body.name.strip(), "cif": body.cif.strip().upper()}})
+    r = await db.clients.update_one({"id": cid}, {"$set": {"name": name, "cif": str(data.get("cif") or "").strip().upper(), "notes": str(data.get("notes") or "").strip(), "track_hours": bool(data.get("track_hours", True))}})
     if not r.matched_count:
         raise HTTPException(404, "Empresa no encontrada")
-    return await db.clients.find_one({"id": cid}, {"_id": 0})
-
+    return {"ok": True}
 
 @api.delete("/clients/{cid}")
 async def delete_client(cid: str, _=Depends(admin_only)):
