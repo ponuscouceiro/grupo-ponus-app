@@ -1449,6 +1449,17 @@ async def update_incident(iid: str, body: IncidentUpdate, _=Depends(admin_only))
     await notify(i["user_id"], f"Incidencia {labels[body.status]}", f"{i['plate']}: {i['description'][:100]}", "incident", iid, f"/truck/{i['truck_id']}")
     return await db.incidents.find_one({"id": iid}, {"_id": 0})
 
+@api.delete("/incidents/{iid}")
+async def delete_incident(iid: str, _=Depends(admin_only)):
+    i = await db.incidents.find_one({"id": iid})
+    if not i:
+        raise HTTPException(404, "Incidencia no encontrada")
+    if i.get("photo_ids"):
+        await purge_files({"id": {"$in": i["photo_ids"]}})
+    await db.notifications.delete_many({"ref": iid})
+    await db.incidents.delete_one({"id": iid})
+    return {"ok": True}
+
 
 # ---------------- Weekly checklist (Mon-Fri) ----------------
 CHECKLIST_TEMPLATE = [
