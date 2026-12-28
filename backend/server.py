@@ -2130,7 +2130,7 @@ def discipline_html(name, dni, signed_at, png):
            "p{margin:0 0 4px;text-align:justify}table{width:100%}table.h{border-bottom:2px solid #0F3A78;margin-bottom:10px}"
            ".s td{vertical-align:bottom;padding:4px;font-size:11px}</style>")
     return (f"<html><head><meta charset='utf-8'/>{css}</head><body>{COMPANY_HEAD}<h2>{esc(DISCIPLINE_TITLE)} {DISCIPLINE_VERSION}</h2>{body}"
-            f"<p style='margin-top:16px'>El/la trabajador/a abajo firmante declara haber leído y aceptado el presente régimen disciplinario.</p>"
+            f"<p style='margin-top:16px'>{'El/la trabajador/a abajo firmante declara haber leído el presente comunicado y firma en estado: <b style="color:#15803d;">CONFORME</b>.' if conform else 'El/la trabajador/a abajo firmante declara haber leído el presente comunicado y firma en estado: <b style="color:#b91c1c;">NO CONFORME</b>.'}{f'<div style="margin-top:8px;padding:8px 10px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:4px;"><b>Observaciones / Motivo del trabajador/a:</b> {esc(notes)}</div>' if notes else ''}</p>"
             f"<table class='s' style='margin-top:12px'><tr><td width='55%'><b>Nombre y apellidos:</b> {esc(name)}<br/><b>DNI:</b> {esc(dni or '—')}<br/>"
             f"<b>Fecha de firma:</b> {esc(signed_at)}</td><td width='45%'><b>Firma:</b><br/><img src='data:image/png;base64,{sig}' width='260'/></td></tr></table>"
             f"</body></html>")
@@ -2292,12 +2292,12 @@ async def pending_announcements(u=Depends(current_user)):
 
 
 
-def announcement_html(company_name, title, body, full_name, dni, signed_at, png_bytes):
+def announcement_html(company_name, title, body, full_name, dni, signed_at, png_bytes, conform=True, notes=''):
     from html import escape as esc
     paragraphs = "".join(f"<p>{esc(p)}</p>" for p in str(body or "").split("\n") if p.strip())
     sig = base64.b64encode(png_bytes).decode()
     css = "body{font-family:Helvetica,Arial,sans-serif;color:#10192b;font-size:12px;margin:16px 0}p{margin:6px 0;text-align:justify}table.head{width:100%;border-bottom:2px solid #0f3a7d;margin-bottom:10px}td{vertical-align:bottom;padding:0}table.sign{margin-top:18px;width:100%}table.sign td{vertical-align:top}"
-    return f"<!doctype html><html><head><meta charset=utf-8><style>{css}</style></head><body><table class=head><tr><td>{COMPANY_HEAD}</td><td style='text-align:right;font-size:11px;color:#475569'>{esc(title)}</td></tr></table><h2 style='font-size:15px;margin:10px 0 12px;color:#0f3a7d'>{esc(title)}</h2>{paragraphs}<p style='margin-top:18px'>El/la trabajador/a abajo firmante declara haber leído y aceptado el presente comunicado.</p><table class=sign><tr><td style='width:50%'><b>Nombre y apellidos:</b> {esc(full_name)}<br/><b>DNI:</b> {esc(dni)}<br/><b>Fecha de firma:</b> {esc(signed_at)}</td><td style='width:50%'><b>Firma:</b><br/><img src='data:image/png;base64,{sig}' width='260'/></td></tr></table></body></html>"
+    return f"<!doctype html><html><head><meta charset=utf-8><style>{css}</style></head><body><table class=head><tr><td>{COMPANY_HEAD}</td><td style='text-align:right;font-size:11px;color:#475569'>{esc(title)}</td></tr></table><h2 style='font-size:15px;margin:10px 0 12px;color:#0f3a7d'>{esc(title)}</h2>{paragraphs}<p style='margin-top:18px'>{'El/la trabajador/a abajo firmante declara haber leído y aceptado (CONFORME) el presente comunicado.' if conform else 'El/la trabajador/a abajo firmante declara haber leído el presente comunicado, firmando NO CONFORME.'}{f'<br/><b>Observaciones del trabajador/a:</b> {esc(notes)}' if notes else ''}</p><table class=sign><tr><td style='width:50%'><b>Nombre y apellidos:</b> {esc(full_name)}<br/><b>DNI:</b> {esc(dni)}<br/><b>Fecha de firma:</b> {esc(signed_at)}</td><td style='width:50%'><b>Firma:</b><br/><img src='data:image/png;base64,{sig}' width='260'/></td></tr></table></body></html>"
 
 async def upload_announcement_to_drive(pdf_bytes, title, full_name, dni):
     await load_drive_settings()
@@ -2327,15 +2327,17 @@ async def sign_announcement(aid: str, req: Request, u=Depends(current_user)):
         await db.users.update_one({"id": u["id"]}, {"$set": {"dni": dni}})
     comp = await db.company_settings.find_one({"_id": "main"}, {"_id": 0}) or {}
     signed_at = datetime.now(ZoneInfo("Europe/Madrid")).strftime("%d/%m/%Y %H:%M")
+    conform = bool(payload.get("conform", True))
+    notes = (payload.get("notes") or "").strip()
     png = await run_in_threadpool(signature_png, payload.get("strokes") or [], float(payload.get("ratio") or 2.2))
-    pdf_bytes = await run_in_threadpool(html_to_pdf, announcement_html(comp.get("company_name", "GRUPO PONUS"), ann["title"], ann["body"], full_name, dni, signed_at, png))
+    pdf_bytes = await run_in_threadpool(html_to_pdf, announcement_html(comp.get("company_name", "GRUPO PONUS"), ann["title"], ann["body"], full_name, dni, signed_at, png, conform, notes))
     drive_id = None
     try:
         drive_id = await upload_announcement_to_drive(pdf_bytes, ann["title"], full_name, dni)
     except Exception as e:
         logger.error("announcement drive upload failed: %s", e)
     file_id = f"/announcements/{aid}/pdf/{u['id']}"
-    sig_doc = {"announcement_id": aid, "announcement_title": ann["title"], "user_id": u["id"], "full_name": full_name, "dni": dni, "signed_at": signed_at, "file_id": file_id, "drive_file_id": drive_id, "pdf": pdf_bytes}
+    sig_doc = {"announcement_id": aid, "announcement_title": ann["title"], "user_id": u["id"], "full_name": full_name, "dni": dni, "signed_at": signed_at, "conform": conform, "notes": notes, "file_id": file_id, "drive_file_id": drive_id, "pdf": pdf_bytes}
     await db.announcement_signatures.update_one({"announcement_id": aid, "user_id": u["id"]}, {"$set": sig_doc}, upsert=True)
     return {"ok": True, "file_id": file_id, "drive_file_id": drive_id}
 
