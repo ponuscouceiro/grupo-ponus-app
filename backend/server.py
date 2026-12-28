@@ -2130,7 +2130,7 @@ def discipline_html(name, dni, signed_at, png):
            "p{margin:0 0 4px;text-align:justify}table{width:100%}table.h{border-bottom:2px solid #0F3A78;margin-bottom:10px}"
            ".s td{vertical-align:bottom;padding:4px;font-size:11px}</style>")
     return (f"<html><head><meta charset='utf-8'/>{css}</head><body>{COMPANY_HEAD}<h2>{esc(DISCIPLINE_TITLE)} {DISCIPLINE_VERSION}</h2>{body}"
-            f"<p style='margin-top:16px'>{'El/la trabajador/a abajo firmante declara haber leído el presente comunicado y firma en estado: <b style="color:#15803d;">CONFORME</b>.' if conform else 'El/la trabajador/a abajo firmante declara haber leído el presente comunicado y firma en estado: <b style="color:#b91c1c;">NO CONFORME</b>.'}{f'<div style="margin-top:8px;padding:8px 10px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:4px;"><b>Observaciones / Motivo del trabajador/a:</b> {esc(notes)}</div>' if notes else ''}</p>"
+    return f"<p style='margin-top:18px'>El/la trabajador/a abajo firmante declara haber leído y aceptado el presente documento.</p>"
             f"<table class='s' style='margin-top:12px'><tr><td width='55%'><b>Nombre y apellidos:</b> {esc(name)}<br/><b>DNI:</b> {esc(dni or '—')}<br/>"
             f"<b>Fecha de firma:</b> {esc(signed_at)}</td><td width='45%'><b>Firma:</b><br/><img src='data:image/png;base64,{sig}' width='260'/></td></tr></table>"
             f"</body></html>")
