@@ -2303,6 +2303,7 @@ def announcement_html(company_name, title, body, full_name, dni, signed_at, png_
     notes_html = f'<div style="margin-top:8px;padding:8px 10px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:4px;"><b>Observaciones / Motivo del trabajador/a:</b> {esc(notes)}</div>' if str(notes or "").strip() else ""
     css = "body{font-family:Helvetica,Arial,sans-serif;color:#10192b;font-size:12px;margin:16px 0}p{margin:6px 0;text-align:justify}table.head{width:100%;border-bottom:2px solid #0f3a7d;margin-bottom:10px}td{vertical-align:bottom;padding:0}table.sign{margin-top:18px;width:100%}table.sign td{vertical-align:top}"
     return f"""<!doctype html><html><head><meta charset="utf-8"><style>{css}</style></head><body><table class="head"><tr><td>{COMPANY_HEAD}</td><td style="text-align:right;font-size:11px;color:#475569">{esc(title)}</td></tr></table><h2 style="font-size:15px;margin:10px 0 12px;color:#0f3a7d">{esc(title)}</h2>{paragraphs}<p style="margin-top:18px">{status_html}</p>{notes_html}<table class="sign"><tr><td style="width:50%"><b>Nombre y apellidos:</b> {esc(full_name)}<br/><b>DNI:</b> {esc(dni)}<br/><b>Fecha de firma:</b> {esc(signed_at)}</td><td style="width:50%"><b>Firma:</b><br/><img src="data:image/png;base64,{sig}" width="260" /></td></tr></table></body></html>"""
+
 async def upload_announcement_to_drive(pdf_bytes, title, full_name, dni):
     await load_drive_settings()
     if not drive_configured():
