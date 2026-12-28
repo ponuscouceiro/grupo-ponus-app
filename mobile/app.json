@@ -19,7 +19,10 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#0C1421"
       },
-      "package": "com.emergent.flotaponus.pflzs7"
+      "package": "com.emergent.flotaponus.pflzs7",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -55,6 +58,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "b5d2a2c0-152f-4b04-a9c8-973095eaac64"
+      }
     }
   }
 }

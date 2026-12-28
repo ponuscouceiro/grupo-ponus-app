@@ -19,61 +19,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { router } from "expo-router";
 import { makeStyles, useTheme } from "@/src/theme";
+import { useCompany } from "@/src/company";
 
 export const Icon = MaterialDesignIcons;
 type IconName = React.ComponentProps<typeof MaterialDesignIcons>["name"];
 
-export function Gradient({ children, testID }: { children: React.ReactNode; testID?: string }) {
-  const { colors } = useTheme();
-  return (
-    <LinearGradient testID={testID} colors={[colors.gradientTop, colors.gradientMid, colors.gradientBottom]} style={{ flex: 1 }}>
-      {children}
-    </LinearGradient>
-  );
-}
-
-export function Brand({ size = 28 }: { size?: number }) {
-  const s = useStyles();
-  return (
-    <Text testID="brand-title" numberOfLines={1} adjustsFontSizeToFit style={[s.brand, { fontSize: size, letterSpacing: size / 7 }]}>
-      GRUPO PONUS
-    </Text>
-  );
-}
-
-/** Top header for tab screens: big brand + subtitle + actions. */
-export function TabHeader({ subtitle, right }: { subtitle: string; right?: React.ReactNode }) {
-  const s = useStyles();
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[s.tabHeader, { paddingTop: insets.top + 12 }]}>
-      <View style={{ flex: 1 }}>
-        <Brand />
-        <Text style={s.subtitle}>{subtitle}</Text>
-      </View>
-      <View style={s.row}>{right}</View>
-    </View>
-  );
-}
-
-/** Header for stack screens with back button. */
-export function Header({ title, right }: { title: string; right?: React.ReactNode }) {
-  const s = useStyles();
-  const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[s.stackHeader, { paddingTop: insets.top + 8 }]}>
-      <IconBtn testID="header-back-button" icon="chevron-left" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />
-      <View style={{ flex: 1, marginHorizontal: 12 }}>
-        <Text style={[s.brand, { fontSize: 16, letterSpacing: 3 }]}>GRUPO PONUS</Text>
-        <Text style={[s.h1, { color: colors.onSurface }]} numberOfLines={1}>
-          {title}
-        </Text>
-      </View>
-      {right}
-    </View>
-  );
-}
+export function Gradient({ children, testID }: { children: React.ReactNode; testID?: string }) { const { palette } = useCompany(); return <LinearGradient testID={testID} colors={[palette.gradientTop, palette.gradientMid, palette.gradientBottom]} style={{ flex: 1 }}>{children}</LinearGradient>; } export function Brand({ size = 28 }: { size?: number }) { const s = useStyles(); const { company } = useCompany(); const label = (company.company_name || "GRUPO PONUS").toUpperCase(); return <Text testID="brand-title" numberOfLines={1} adjustsFontSizeToFit style={[s.brand, { fontSize: size, letterSpacing: size / 7 }]}>{label}</Text>; } export function TabHeader({ subtitle, right }: { subtitle: string; right?: React.ReactNode }) { const s = useStyles(); const insets = useSafeAreaInsets(); return <View style={[s.tabHeader, { paddingTop: insets.top + 12 }]}><View style={{ flex: 1 }}><Brand /><Text style={s.subtitle}>{subtitle}</Text></View><View style={s.row}>{right}</View></View>; } export function Header({ title, right }: { title: string; right?: React.ReactNode }) { const s = useStyles(); const { colors } = useTheme(); const { company } = useCompany(); const insets = useSafeAreaInsets(); const label = (company.company_name || "GRUPO PONUS").toUpperCase(); return <View style={[s.stackHeader, { paddingTop: insets.top + 8 }]}><IconBtn testID="header-back-button" icon="chevron-left" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} /><View style={{ flex: 1, marginHorizontal: 12 }}><Text style={[s.brand, { fontSize: 16, letterSpacing: 3 }]}>{label}</Text><Text style={[s.h1, { color: colors.onSurface }]} numberOfLines={1}>{title}</Text></View>{right}</View>; }
 
 export function IconBtn({ icon, onPress, testID, badge, color }: { icon: IconName; onPress: () => void; testID: string; badge?: number; color?: string }) {
   const s = useStyles();

@@ -1,162 +1,84 @@
-import React, { useState } from "react";
-import { Linking, Text, View } from "react-native";
+import React from "react";
+import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
-import * as DocumentPicker from "expo-document-picker";
-import { api, authUrl, uploadFile, useApi } from "@/src/api";
-import { confirmAction as confirmAsk } from "@/src/confirm";
+import { useApi } from "@/src/api";
 import { useAuth } from "@/src/auth";
-import { Btn, Card, Icon, IconBtn, SectionTitle, useToast } from "@/src/components/ui";
+import { Btn, Card, Icon, Loader, Pill, SectionTitle } from "@/src/components/ui";
 import { TabScreen } from "@/src/components/TabScreen";
 import { makeStyles, useTheme } from "@/src/theme";
 
 export default function AdminHome() {
   const s = useStyles();
   const { colors } = useTheme();
-  const { logout, user } = useAuth();
+  const { user, logout } = useAuth();
   const q = useApi<any>("/admin/summary");
-  const d = q.data ?? {};
-  const stats = [
-    { key: "req", label: "Solicitudes pendientes", value: d.pending_requests, icon: "calendar-clock", color: colors.warning, go: "/admin/alerts" },
-    { key: "inc", label: "Incidencias pendientes", value: d.pending_incidents, icon: "alert-octagon", color: colors.error, go: "/admin/alerts" },
-    { key: "trk", label: "Camiones a revisar", value: d.trucks_alert, icon: "truck-alert", color: colors.error, go: "/trucks-review" },
-    { key: "work", label: "Fichajes hoy", value: d.working_today, icon: "account-hard-hat", color: colors.success, go: "/today-shifts" },
-  ] as const;
+  const driveQ = useApi<any>("/drive/status");
+  const d = q.data;
+  const driveOk = !!driveQ.data?.connected;
+
   const actions = [
     { key: "user", label: "Añadir usuario", icon: "account-plus", go: "/user-form" },
     { key: "truck", label: "Añadir camión", icon: "truck-plus", go: "/truck-form" },
     { key: "clients", label: "Empresas cliente", icon: "domain", go: "/clients" },
+    { key: "announcements", label: "Comunicados (firma)", icon: "bullhorn", go: "/announcements" },
     { key: "inccal", label: "Calendario de incidencias", icon: "calendar-alert", go: "/incidents-calendar" },
     { key: "phones", label: "Teléfonos", icon: "phone", go: "/phones" },
-    { key: "driver", label: "Modo chófer (fichar)", icon: "steering", go: "/driver" },
     { key: "account", label: "Mi cuenta / PIN", icon: "account-key", go: "/account" },
+    { key: "company", label: "Configuración de empresa", icon: "cog", go: "/company-settings" },
   ] as const;
 
   return (
-    <TabScreen
-      testID="admin-home-screen"
-      subtitle="Panel de administración"
-      onRefresh={q.reload}
-      right={
+    <TabScreen testID="admin-home-screen" subtitle="Panel de administración" onRefresh={function() { q.reload(); driveQ.reload(); }} right={<View style={s.headerRight}><Pressable testID="drive-mini-badge" onPress={function() { router.push("/company-settings"); }} style={s.driveBadge}><Icon name="cloud-check" size={16} color={driveOk ? colors.success : colors.muted} /><View style={[s.driveDot, { backgroundColor: driveOk ? colors.success : colors.muted }]} /></Pressable><Pressable testID="admin-notif-button" onPress={function() { router.push("/admin/alerts"); }} style={s.iconBtn}><Icon name="bell-outline" size={21} color={colors.onSurface} />{!!d?.unread && <View style={s.notifDot} />}</Pressable><Pressable testID="admin-logout-button" onPress={logout} style={s.iconBtn}><Icon name="logout" size={21} color={colors.onSurface} /></Pressable></View>}>
+      {!d ? <Loader /> : (
         <>
-          <IconBtn testID="admin-bell-button" icon="bell-outline" badge={d.unread} onPress={() => router.push("/admin/alerts")} />
-          <IconBtn testID="admin-logout-button" icon="logout" onPress={logout} />
+          <View style={s.grid}>
+            <Card testID="stat-requests" style={s.tile} onPress={function() { router.push("/admin/alerts"); }}><View style={[s.badge, { backgroundColor: colors.warning }]}><Icon name="calendar-clock" size={22} color="#fff" /></View><Text style={s.tileVal}>{d.pending_requests ?? 0}</Text><Text style={s.tileLabel}>Solicitudes pendientes</Text></Card>
+            <Card testID="stat-incidents" style={s.tile} onPress={function() { router.push("/admin/alerts"); }}><View style={[s.badge, { backgroundColor: colors.error }]}><Icon name="alert-circle" size={22} color="#fff" /></View><Text style={s.tileVal}>{d.pending_incidents ?? 0}</Text><Text style={s.tileLabel}>Incidencias pendientes</Text></Card>
+            <Card testID="stat-alerts" style={s.tile} onPress={function() { router.push("/trucks-review"); }}><View style={[s.badge, { backgroundColor: colors.error }]}><Icon name="truck" size={22} color="#fff" /></View><Text style={s.tileVal}>{d.trucks_alert ?? 0}</Text><Text style={s.tileLabel}>Camiones a revisar</Text></Card>
+            <Card testID="stat-working" style={s.tile} onPress={function() { router.push("/today"); }}><View style={[s.badge, { backgroundColor: colors.success }]}><Icon name="account" size={22} color="#fff" /></View><Text style={s.tileVal}>{d.working_today ?? 0}</Text><Text style={s.tileLabel}>Fichajes hoy</Text></Card>
+          </View>
+          {user?.can_clock !== false && <Btn testID="quick-driver-mode-button" title="Modo chófer (fichar)" icon="steering" style={{ marginTop: 12 }} onPress={function() { router.push("/driver"); }} />}
+          <SectionTitle>Accesos rápidos</SectionTitle>
+          <View style={s.list}>
+            {actions.map(function(a) { return (
+              <Card key={a.key} testID={`quick-${a.key}`} style={s.action} onPress={function() { router.push(a.go); }}>
+                <Icon name={a.icon} size={24} color={colors.brandPrimary} />
+                <Text style={s.actionLabel}>{a.label}</Text>
+                <Icon name="chevron-right" size={22} color={colors.muted} />
+              </Card>
+            ); })}
+          </View>
+          <SectionTitle>En ruta ahora</SectionTitle>
+          {!(d.open_shifts ?? []).length ? <Card><Text style={s.muted}>Ningún chófer en jornada activa</Text></Card> : (
+            <View style={s.list}>
+              {(d.open_shifts ?? []).map(function(sh: any) { return (
+                <Card key={sh.id} style={s.action}>
+                  <Icon name="steering" size={22} color={colors.success} />
+                  <View style={{ flex: 1 }}><Text style={s.actionLabel}>{sh.user_name}</Text><Text style={s.muted}>{(sh.plate || "Sin vehículo")} · Desde {sh.start_time}</Text></View>
+                  <Pill label="En ruta" color={colors.success} />
+                </Card>
+              ); })}
+            </View>
+          )}
         </>
-      }
-    >
-      <View style={s.grid}>
-        {stats.map((st) => (
-          <Card key={st.key} testID={`admin-stat-${st.key}`} style={s.stat} onPress={() => router.push(st.go)}>
-            <View style={[s.statIcon, { backgroundColor: st.color }]}>
-              <Icon name={st.icon} size={24} color={colors.onError} />
-            </View>
-            <Text style={s.statVal}>{st.value ?? "–"}</Text>
-            <Text style={s.statLabel}>{st.label}</Text>
-          </Card>
-        ))}
-      </View>
-      <DriveCard />
-      <BackupCard />
-      <SectionTitle>Accesos rápidos</SectionTitle>
-      <View style={{ gap: 10 }}>
-        {actions.filter((a) => a.key !== "driver" || user?.can_clock !== false).map((a) => (
-          <Card key={a.key} testID={`admin-action-${a.key}`} style={s.action} onPress={() => router.push(a.go)}>
-            <View style={s.actionIcon}>
-              <Icon name={a.icon} size={24} color={colors.onBrandPrimary} />
-            </View>
-            <Text style={s.actionText}>{a.label}</Text>
-            <Icon name="chevron-right" size={24} color={colors.muted} />
-          </Card>
-        ))}
-      </View>
+      )}
     </TabScreen>
   );
 }
 
-function DriveCard() {
-  const s = useStyles();
-  const { colors } = useTheme();
-  const toast = useToast();
-  const q = useApi<any>("/drive/status");
-  if (!q.data) return null;
-  const connect = async () => {
-    try {
-      const r = await api<{ url: string }>(`/drive/auth-url?redirect=${encodeURIComponent(process.env.EXPO_PUBLIC_BACKEND_URL ?? "")}`);
-      await WebBrowser.openBrowserAsync(r.url);
-      q.reload();
-    } catch (e: any) {
-      toast(e.message, "error");
-    }
-  };
-  return (
-    <Card testID="drive-status-card" style={[s.action, { marginTop: 16 }]}>
-      <View style={[s.actionIcon, { backgroundColor: q.data.connected ? colors.success : colors.warning }]}>
-        <Icon name="google-drive" size={24} color={colors.onSuccess} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={s.actionText}>Google Drive</Text>
-        <Text style={s.statLabel} testID="drive-status-text">
-          {q.data.connected ? "Conectado · los archivos se guardan en Drive" : "Sin conectar · necesario para subir archivos"}
-        </Text>
-        {!q.data.connected && (
-          <>
-            <Text style={[s.statLabel, { marginTop: 8 }]}>URI de redirección para Google Cloud (mantén pulsado para copiar):</Text>
-            <Text selectable testID="drive-redirect-uri" style={[s.statLabel, { color: colors.brandPrimary }]}>
-              {`${process.env.EXPO_PUBLIC_BACKEND_URL}/api/drive/callback`}
-            </Text>
-          </>
-        )}
-      </View>
-      {!q.data.connected && q.data.client_ready && <Btn testID="drive-connect-button" title="Conectar" onPress={connect} style={{ minHeight: 44 }} />}
-    </Card>
-  );
-}
-
-function BackupCard() {
-  const s = useStyles();
-  const { colors } = useTheme();
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const exportBackup = () => Linking.openURL(authUrl("/admin/export-backup"));
-  const importBackup = async () => {
-    const r = await DocumentPicker.getDocumentAsync({ type: ["application/json", "*/*"], copyToCacheDirectory: true });
-    if (r.canceled) return;
-    const a = r.assets[0];
-    if (!(await confirmAsk("Importar copia", `Se añadirán los datos de "${a.name}" que no existan. Los registros actuales no se modifican.`, "Importar"))) return;
-    setBusy(true);
-    try {
-      const res = await uploadFile("/admin/import-backup", { uri: a.uri, name: a.name, mimeType: a.mimeType ?? "application/json" });
-      toast(`Copia importada: ${res.added} registros añadidos, ${res.skipped} ya existían`, "success");
-    } catch (e: any) {
-      toast(e.message, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Card testID="backup-card" style={{ marginTop: 12, gap: 10 }}>
-      <View style={s.action}>
-        <View style={[s.actionIcon, { backgroundColor: colors.brandPrimary }]}>
-          <Icon name="database-export" size={24} color={colors.onBrandPrimary} />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={s.actionText}>Copia de seguridad completa (JSON)</Text>
-          <Text style={s.statLabel}>Usuarios, camiones, jornadas, hojas de ruta, clientes y configuración</Text>
-        </View>
-      </View>
-      <Btn testID="backup-export-button" title="Exportar copia completa (JSON)" onPress={exportBackup} />
-      <Btn testID="backup-import-button" title="Importar copia completa (JSON)" variant="secondary" loading={busy} onPress={importBackup} />
-    </Card>
-  );
-}
-
-const useStyles = makeStyles((c) => ({
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  stat: { width: "47.5%", flexGrow: 1, gap: 6 },
-  statIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
-  statVal: { color: c.onSurface, fontSize: 30, fontWeight: "900" },
-  statLabel: { color: c.onSurfaceSecondary, fontSize: 13, fontWeight: "700" },
-  action: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
-  actionIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
-  actionText: { color: c.onSurface, fontSize: 16, fontWeight: "800", flex: 1 },
-}));
+const useStyles = makeStyles(function(c) { return {
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 8 },
+  driveBadge: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 8, borderRadius: 12, backgroundColor: c.surfaceTertiary },
+  driveDot: { width: 7, height: 7, borderRadius: 4 },
+  iconBtn: { width: 40, height: 40, borderRadius: 12, backgroundColor: c.surfaceTertiary, alignItems: "center", justifyContent: "center" },
+  notifDot: { position: "absolute", top: 8, right: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: c.error },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  tile: { width: "48%", alignItems: "flex-start", padding: 16, gap: 8 },
+  badge: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  tileVal: { color: c.onSurface, fontSize: 28, fontWeight: "900" },
+  tileLabel: { color: c.onSurfaceSecondary, fontSize: 14, fontWeight: "700" },
+  list: { gap: 8, marginTop: 4 },
+  action: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
+  actionLabel: { flex: 1, color: c.onSurface, fontSize: 16, fontWeight: "700" },
+  muted: { color: c.muted, fontSize: 14 },
+}; });

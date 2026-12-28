@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Linking, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { api, useApi } from "@/src/api";
+import { api, authUrl, useApi } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { Btn, Card, Chip, ChipRow, Empty, Field, Icon, IconBtn, Pill, SectionTitle, Sheet, useToast } from "@/src/components/ui";
 import { TabScreen } from "@/src/components/TabScreen";
@@ -20,6 +20,7 @@ export default function DriverHome() {
   const shift = useApi<any>("/shifts/current");
   const trucks = useApi<any[]>("/trucks");
   const reqs = useApi<any[]>("/requests/mine");
+  const myAnns = useApi<any[]>(user ? `/users/${user.id}/announcements` : null);
   const notifs = useApi<{ items: any[]; unread: number }>("/notifications");
   const [startOpen, setStartOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
@@ -183,7 +184,7 @@ export default function DriverHome() {
       onRefresh={() => {
         shift.reload();
         setCalKey((k) => k + 1);
-        reqs.reload();
+        reqs.reload(); myAnns.reload();
         clients.reload();
         trucks.reload();
         notifs.reload();
@@ -501,6 +502,23 @@ export default function DriverHome() {
       >
         <NotificationsList items={notifs.data?.items ?? []} onChanged={notifs.reload} onNavigate={() => setNotifOpen(false)} />
       </Sheet>
+      <SectionTitle>Mis comunicados</SectionTitle>
+      {!(myAnns.data ?? []).length ? (
+        <Card><Text style={s.sub}>Sin comunicados firmados</Text></Card>
+      ) : (
+        <View style={{ gap: 8, marginTop: 8 }}>
+          {(myAnns.data ?? []).map(function(a: any) { return (
+            <Card key={a.announcement_id} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <Icon name="check-decagram" size={22} color={colors.success} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: colors.onSurface, fontSize: 15, fontWeight: "800" }}>{a.announcement_title || "Comunicado"}</Text>
+                <Text style={s.sub}>Firmado: {a.signed_at}</Text>
+              </View>
+              <Btn title="PDF" icon="file-pdf-box" variant="secondary" onPress={function() { Linking.openURL(authUrl(a.file_id)); }} />
+            </Card>
+          ); })}
+        </View>
+      )}
       <Pressable testID="driver-logout-button" onPress={logout} style={s.logout}>
         <Icon name="logout" size={18} color={colors.muted} />
         <Text style={s.sub}>Cerrar sesión</Text>
